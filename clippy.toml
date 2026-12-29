@@ -1,2 +1,2 @@
 # Keep the default list ("..") and add project names.
-doc-valid-idents = ["AppUserModelId", "OpenRazer", "PowerShell", ".."]
+doc-valid-idents = ["AppUserModelId", "BlackShark", "HyperSpeed", "MediaTek", "OpenRazer", "PowerShell", ".."]

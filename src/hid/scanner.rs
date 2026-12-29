@@ -1,6 +1,7 @@
 //! Finds connected Razer devices and picks one HID interface per device.
 
 use crate::device_support;
+use crate::hid::headset;
 use crate::model::{DeviceKey, non_empty};
 use hidapi::HidApi;
 use std::collections::BTreeMap;
@@ -37,17 +38,26 @@ pub(crate) fn scan_devices(api: &HidApi) -> Vec<DiscoveredDevice> {
 
     for dev in api.device_list().filter(|d| d.vendor_id() == RAZER_VID) {
         let pid = dev.product_id();
-        let preferred = device_support::lookup(pid).map_or(0, |support| support.interface_number);
-        let collection = Collection {
-            path: dev.path().to_owned(),
-            product_name: non_empty(dev.product_string())
-                .map_or_else(|| format!("Razer Device {pid:04X}"), str::to_owned),
-            rank: collection_rank(
+        let rank = if headset::lookup(pid).is_some() {
+            let Some(headset_rank) = headset::collection_rank(dev.usage_page(), dev.usage()) else {
+                continue;
+            };
+            headset_rank
+        } else {
+            let preferred =
+                device_support::lookup(pid).map_or(0, |support| support.interface_number);
+            collection_rank(
                 dev.interface_number(),
                 dev.usage_page(),
                 dev.usage(),
                 preferred,
-            ),
+            )
+        };
+        let collection = Collection {
+            path: dev.path().to_owned(),
+            product_name: non_empty(dev.product_string())
+                .map_or_else(|| format!("Razer Device {pid:04X}"), str::to_owned),
+            rank,
         };
         by_key
             .entry(DeviceKey::new(pid, dev.serial_number()))

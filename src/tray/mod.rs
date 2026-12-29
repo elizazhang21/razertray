@@ -191,11 +191,12 @@ impl TrayApp {
     fn refresh_icon(&mut self) {
         let selected = self.readings.selected();
         let status = selected.map_or_else(|| NO_DEVICES.to_owned(), status_text);
+        let tooltip = tooltip_text(self.readings.devices(), selected);
         self.menu.set_status(&status);
 
         let result = icon::render(self.cfg.view_mode, selected)
             .and_then(|icon| Ok(self.icon.set_icon(Some(icon))?))
-            .and_then(|()| Ok(self.icon.set_tooltip(Some(&status))?));
+            .and_then(|()| Ok(self.icon.set_tooltip(Some(&tooltip))?));
         if let Err(err) = result {
             event!(
                 name: "tray.icon.failure",
@@ -205,6 +206,24 @@ impl TrayApp {
             );
         }
     }
+}
+
+/// Windows caps tray icon tooltips at 127 UTF-16 code units.
+const MAX_TOOLTIP_CHARS: usize = 127;
+
+/// Tooltip showing every connected device when it fits, else the selected one.
+fn tooltip_text(devices: &[BatteryState], selected: Option<&BatteryState>) -> String {
+    if devices.len() > 1 {
+        let joined = devices
+            .iter()
+            .map(status_text)
+            .collect::<Vec<_>>()
+            .join("\n");
+        if joined.chars().count() <= MAX_TOOLTIP_CHARS {
+            return joined;
+        }
+    }
+    selected.map_or_else(|| NO_DEVICES.to_owned(), status_text)
 }
 
 /// Tooltip and status line, for example `Razer Viper: 76% (charging)`.
@@ -226,5 +245,50 @@ fn apply_autostart(exe_path: &Path, enabled: bool) {
             exception.message = %format_args!("{err:#}"),
             "cannot apply the autostart setting: {{exception.message}}",
         );
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{MAX_TOOLTIP_CHARS, NO_DEVICES, tooltip_text};
+    use crate::model::{BatteryState, DeviceKey, Percent};
+
+    fn device(pid: u16, name: &str, percent: u8, charging: bool) -> BatteryState {
+        BatteryState {
+            key: DeviceKey::new(pid, None),
+            name: name.to_owned(),
+            pid,
+            percent: Percent::try_from(percent).expect("valid percent"),
+            charging,
+        }
+    }
+
+    #[test]
+    fn tooltip_lists_all_devices_when_they_fit() {
+        let mouse = device(0x00BF, "Razer Deathadder V4 Pro Wireless", 100, false);
+        let headset = device(0x0565, "Razer BlackShark V2 HyperSpeed Wireless", 45, false);
+        let tip = tooltip_text(&[mouse.clone(), headset], Some(&mouse));
+        assert_eq!(
+            tip,
+            "Razer Deathadder V4 Pro Wireless: 100%\nRazer BlackShark V2 HyperSpeed Wireless: 45%"
+        );
+        assert!(tip.chars().count() <= MAX_TOOLTIP_CHARS);
+    }
+
+    #[test]
+    fn tooltip_falls_back_to_selected_when_combined_exceeds_limit() {
+        let devices: Vec<BatteryState> = (0..5)
+            .map(|i| device(i, "Razer Very Long Peripheral Device Name", 50, true))
+            .collect();
+        let tip = tooltip_text(&devices, devices.first());
+        assert_eq!(
+            tip,
+            "Razer Very Long Peripheral Device Name: 50% (charging)"
+        );
+    }
+
+    #[test]
+    fn tooltip_shows_placeholder_when_empty() {
+        assert_eq!(tooltip_text(&[], None), NO_DEVICES);
     }
 }

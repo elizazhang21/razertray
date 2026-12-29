@@ -3,6 +3,7 @@
 use crate::config::PidCache;
 use crate::device_map::DeviceSupport;
 use crate::device_support;
+use crate::hid::headset;
 use crate::hid::protocol::{Command, FEATURE_REPORT_LENGTH, REPORT_LENGTH, RazerReport, Status};
 use crate::hid::scanner::{DiscoveredDevice, scan_devices};
 use crate::model::{BatteryState, Percent, PollFailure, PollResult};
@@ -55,10 +56,15 @@ fn query_device(
     device: &DiscoveredDevice,
     pid_cache: &mut PidCache,
 ) -> Result<BatteryState> {
+    let headset_support = headset::lookup(device.pid);
     let known = device_support::lookup(device.pid);
     let mut first_error = None;
     for path in &device.paths {
-        match query_collection(api, device, path, known, pid_cache) {
+        let reading = match headset_support {
+            Some(support) => headset::query_collection(api, device, path, support),
+            None => query_collection(api, device, path, known, pid_cache),
+        };
+        match reading {
             Ok(state) => return Ok(state),
             Err(error) => {
                 event!(
