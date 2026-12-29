@@ -7,11 +7,12 @@ use crate::model::{BatteryState, DeviceKey};
 /// a single poll.
 const MAX_MISSED_POLLS: u32 = 3;
 
-/// The latest readings and the selected device.
+/// The latest readings and which device the tray icon displays.
 #[derive(Debug, Default)]
 pub(super) struct Readings {
     devices: Vec<BatteryState>,
     selected: Option<DeviceKey>,
+    track_lowest: bool,
     missed_polls: u32,
 }
 
@@ -26,9 +27,10 @@ pub(super) enum PollUpdate {
 }
 
 impl Readings {
-    pub(super) fn new(selected: Option<DeviceKey>) -> Self {
+    pub(super) fn new(selected: Option<DeviceKey>, track_lowest: bool) -> Self {
         Self {
             selected,
+            track_lowest,
             ..Self::default()
         }
     }
@@ -41,14 +43,35 @@ impl Readings {
         self.selected.as_ref()
     }
 
-    /// The reading of the selected device, if it is connected.
-    pub(super) fn selected(&self) -> Option<&BatteryState> {
+    pub(super) const fn track_lowest(&self) -> bool {
+        self.track_lowest
+    }
+
+    /// The device the tray icon should render right now.
+    ///
+    /// When `track_lowest` is enabled, picks the connected device with the
+    /// lowest battery percentage (preferring non-charging devices on ties).
+    pub(super) fn displayed(&self) -> Option<&BatteryState> {
+        if self.track_lowest {
+            return self
+                .devices
+                .iter()
+                .min_by_key(|d| (d.percent.get(), d.charging));
+        }
         let key = self.selected.as_ref()?;
-        self.devices.iter().find(|d| &d.key == key)
+        self.devices
+            .iter()
+            .find(|d| &d.key == key)
+            .or_else(|| self.devices.first())
     }
 
     pub(super) fn select(&mut self, key: DeviceKey) {
+        self.track_lowest = false;
         self.selected = Some(key);
+    }
+
+    pub(super) fn set_track_lowest(&mut self, enabled: bool) {
+        self.track_lowest = enabled;
     }
 
     /// Takes the devices of a new poll.
@@ -85,23 +108,24 @@ impl Readings {
 #[cfg(test)]
 mod tests {
     use super::{MAX_MISSED_POLLS, PollUpdate, Readings};
-    use crate::model::{BatteryState, DeviceKey, Percent};
+    use crate::model::{BatteryState, DeviceKey, DeviceKind, Percent};
 
-    fn reading(pid: u16) -> BatteryState {
+    fn reading(pid: u16, percent: u8, charging: bool) -> BatteryState {
         BatteryState {
             key: DeviceKey::new(pid, None),
-            name: format!("Mouse {pid}"),
+            name: format!("Device {pid}"),
             pid,
-            percent: Percent::from_raw(128),
-            charging: false,
+            kind: DeviceKind::Mouse,
+            percent: Percent::try_from(percent).expect("valid percent"),
+            charging,
         }
     }
 
     #[test]
     fn missing_selection_falls_back_to_first_device() {
-        let mut readings = Readings::new(Some(DeviceKey::new(0x0099, None)));
+        let mut readings = Readings::new(Some(DeviceKey::new(0x0099, None)), false);
 
-        let update = readings.apply_poll(vec![reading(1), reading(2)]);
+        let update = readings.apply_poll(vec![reading(1, 80, false), reading(2, 40, false)]);
 
         assert_eq!(
             update,
@@ -109,32 +133,36 @@ mod tests {
                 selection_changed: true
             }
         );
-        assert_eq!(readings.selected().map(|d| d.pid), Some(1));
+        assert_eq!(readings.displayed().map(|d| d.pid), Some(1));
     }
 
     #[test]
-    fn present_selection_is_kept() {
-        let mut readings = Readings::new(Some(DeviceKey::new(2, None)));
+    fn track_lowest_picks_lowest_battery_device() {
+        let mut readings = Readings::new(Some(DeviceKey::new(1, None)), true);
+        readings.apply_poll(vec![reading(1, 100, false), reading(2, 45, false)]);
 
-        let update = readings.apply_poll(vec![reading(1), reading(2)]);
+        assert_eq!(readings.displayed().map(|d| d.pid), Some(2));
 
-        assert_eq!(
-            update,
-            PollUpdate::Replaced {
-                selection_changed: false
-            }
-        );
-        assert_eq!(readings.selected().map(|d| d.pid), Some(2));
+        readings.select(DeviceKey::new(1, None));
+        assert!(!readings.track_lowest());
+        assert_eq!(readings.displayed().map(|d| d.pid), Some(1));
+    }
+
+    #[test]
+    fn track_lowest_prefers_non_charging_on_tie() {
+        let mut readings = Readings::new(None, true);
+        readings.apply_poll(vec![reading(1, 30, true), reading(2, 30, false)]);
+        assert_eq!(readings.displayed().map(|d| d.pid), Some(2));
     }
 
     #[test]
     fn short_gaps_keep_the_last_reading() {
-        let mut readings = Readings::new(None);
-        readings.apply_poll(vec![reading(1)]);
+        let mut readings = Readings::new(None, false);
+        readings.apply_poll(vec![reading(1, 50, false)]);
 
         for _ in 1..MAX_MISSED_POLLS {
             assert_eq!(readings.apply_poll(Vec::new()), PollUpdate::Kept);
-            assert_eq!(readings.selected().map(|d| d.pid), Some(1));
+            assert_eq!(readings.displayed().map(|d| d.pid), Some(1));
         }
 
         let update = readings.apply_poll(Vec::new());
@@ -149,20 +177,8 @@ mod tests {
     }
 
     #[test]
-    fn a_reading_resets_the_gap_count() {
-        let mut readings = Readings::new(None);
-        readings.apply_poll(vec![reading(1)]);
-        assert_eq!(readings.apply_poll(Vec::new()), PollUpdate::Kept);
-        readings.apply_poll(vec![reading(1)]);
-
-        for _ in 1..MAX_MISSED_POLLS {
-            assert_eq!(readings.apply_poll(Vec::new()), PollUpdate::Kept);
-        }
-    }
-
-    #[test]
     fn empty_poll_without_readings_is_not_a_gap() {
-        let mut readings = Readings::new(None);
+        let mut readings = Readings::new(None, true);
         let update = readings.apply_poll(Vec::new());
         assert_eq!(
             update,

@@ -84,14 +84,35 @@ impl fmt::Display for PercentRangeError {
 
 impl std::error::Error for PercentRangeError {}
 
+/// Peripheral category, used to pick the icon shown in the flyout and menu.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Hash)]
+pub(crate) enum DeviceKind {
+    #[default]
+    Mouse,
+    Headset,
+}
+
 /// One battery reading.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(crate) struct BatteryState {
     pub(crate) key: DeviceKey,
     pub(crate) name: String,
     pub(crate) pid: u16,
+    pub(crate) kind: DeviceKind,
     pub(crate) percent: Percent,
     pub(crate) charging: bool,
+}
+
+impl BatteryState {
+    /// Concise display name with redundant "Razer " prefix and " Wireless" suffix trimmed.
+    pub(crate) fn display_name(&self) -> String {
+        let trimmed = self.name.strip_prefix("Razer ").unwrap_or(&self.name);
+        let trimmed = trimmed
+            .strip_suffix(" Wireless")
+            .or_else(|| trimmed.strip_suffix(" Wired"))
+            .unwrap_or(trimmed);
+        trimmed.replace("Deathadder", "DeathAdder")
+    }
 }
 
 /// The result of one poll over all connected Razer devices.

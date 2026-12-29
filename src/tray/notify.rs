@@ -27,6 +27,10 @@ impl Notifier {
         }
     }
 
+    pub(super) fn set_threshold(&mut self, threshold: u8) {
+        self.threshold = threshold;
+    }
+
     /// Shows a toast when `device` is low, not charging, and out of cooldown.
     /// A failed toast is logged and tried again on the next poll.
     pub(super) fn notify_if_low(&mut self, device: &BatteryState) {
@@ -144,7 +148,7 @@ fn toast_title(device: &BatteryState) -> String {
 #[cfg(test)]
 mod tests {
     use super::{Notifier, toast_title};
-    use crate::model::{BatteryState, DeviceKey, Percent};
+    use crate::model::{BatteryState, DeviceKey, DeviceKind, Percent};
     use std::time::{Duration, Instant};
 
     const COOLDOWN: Duration = Duration::from_hours(2);
@@ -154,6 +158,7 @@ mod tests {
             key: DeviceKey::new(0x0072, None),
             name: "Test Mouse".to_owned(),
             pid: 0x0072,
+            kind: DeviceKind::Mouse,
             percent: Percent::try_from(percent).expect("valid percent"),
             charging,
         }

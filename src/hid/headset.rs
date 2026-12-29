@@ -6,7 +6,7 @@
 //! `0xFF14`, usage `0x0001` (with `0xFF00` as fallback).
 
 use crate::hid::scanner::DiscoveredDevice;
-use crate::model::{BatteryState, Percent};
+use crate::model::{BatteryState, DeviceKind, Percent};
 use anyhow::{Context, Result, bail};
 use hidapi::{HidApi, HidDevice};
 use std::ffi::CStr;
@@ -144,6 +144,7 @@ pub(crate) fn query_collection(
         key: device.key.clone(),
         name: support.name.to_owned(),
         pid: device.pid,
+        kind: DeviceKind::Headset,
         percent,
         charging,
     })

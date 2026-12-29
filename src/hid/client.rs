@@ -6,7 +6,7 @@ use crate::device_support;
 use crate::hid::headset;
 use crate::hid::protocol::{Command, FEATURE_REPORT_LENGTH, REPORT_LENGTH, RazerReport, Status};
 use crate::hid::scanner::{DiscoveredDevice, scan_devices};
-use crate::model::{BatteryState, Percent, PollFailure, PollResult};
+use crate::model::{BatteryState, DeviceKind, Percent, PollFailure, PollResult};
 use anyhow::{Context, Result, bail};
 use hidapi::{HidApi, HidDevice};
 use std::ffi::CStr;
@@ -142,6 +142,7 @@ fn query_collection(
             |support| support.name.to_owned(),
         ),
         pid: device.pid,
+        kind: DeviceKind::Mouse,
         percent: Percent::from_raw(battery.value()),
         charging,
     })

@@ -26,6 +26,8 @@ pub(crate) struct AppConfig {
     /// Stored as `""` when no device is selected, as in v0.2.0.
     #[serde(rename = "selected_device_id", with = "empty_is_none")]
     pub(crate) selected_device: Option<DeviceKey>,
+    #[serde(default = "default_track_lowest")]
+    pub(crate) track_lowest: bool,
     pub(crate) autostart: bool,
     /// A `tracing` filter directive, such as `info` or `razertray=debug`.
     pub(crate) log_level: String,
@@ -53,6 +55,10 @@ impl AppConfig {
     }
 }
 
+const fn default_track_lowest() -> bool {
+    true
+}
+
 impl Default for AppConfig {
     fn default() -> Self {
         Self {
@@ -60,6 +66,7 @@ impl Default for AppConfig {
             low_battery_threshold: 15,
             low_battery_cooldown_minutes: 120,
             selected_device: None,
+            track_lowest: true,
             autostart: false,
             log_level: "info".to_owned(),
             view_mode: ViewMode::default(),

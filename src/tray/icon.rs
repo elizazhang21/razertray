@@ -1,261 +1,179 @@
-//! Draws the tray icon: a battery glyph, or the percentage as digits.
+//! Draws crisp HiDPI tray icons: anti-aliased digits or a modern rounded battery.
 
 use crate::config::ViewMode;
 use crate::model::BatteryState;
 use anyhow::{Context, Result};
 use tray_icon::Icon;
 
-#[cfg(test)]
-mod preview;
-
-type Rgba = [u8; 4];
-
-/// Edge length of the battery glyph. Windows shows tray icons at 16x16 px at 100% scale.
-const BATTERY_SIZE: usize = 16;
-/// Edge length of the digit icon. Larger than the tray slot so the
-/// downscaled digits stay sharp.
-const TEXT_SIZE: usize = 32;
-
-/// At or below this level the icon is red. The README documents these colors.
+/// At or below this level the icon is red.
 const CRITICAL_PERCENT: u8 = 15;
-/// At or below this level the icon is orange.
+/// At or below this level the icon is amber.
 const LOW_PERCENT: u8 = 35;
 
-const CHARGING_COLOR: Rgba = [90, 170, 255, 255];
-const CRITICAL_COLOR: Rgba = [230, 70, 70, 255];
-const LOW_COLOR: Rgba = [240, 170, 70, 255];
-const OK_COLOR: Rgba = [90, 220, 120, 255];
-const BORDER_COLOR: Rgba = [210, 210, 210, 255];
-const UNKNOWN_COLOR: Rgba = [150, 150, 150, 255];
-const OUTLINE_COLOR: Rgba = [25, 25, 25, 235];
+/// RGBA color tuple used across the tray icon and flyout card.
+pub(super) type Rgba = [u8; 4];
 
-/// Renders the icon for `device`, or a neutral battery when there is no reading.
-pub(super) fn render(view: ViewMode, device: Option<&BatteryState>) -> Result<Icon> {
-    let canvas = match (view, device) {
-        (ViewMode::Text, Some(device)) => text_canvas(device),
-        (_, device) => battery_canvas(device),
-    };
-    canvas.into_icon()
-}
+pub(super) const CHARGING_COLOR: Rgba = [56, 189, 248, 255]; // #38BDF8 sky blue
+pub(super) const CRITICAL_COLOR: Rgba = [248, 113, 113, 255]; // #F87171 coral red
+pub(super) const LOW_COLOR: Rgba = [251, 191, 36, 255]; // #FBBF24 warm amber
+pub(super) const OK_COLOR: Rgba = [74, 222, 128, 255]; // #4ADE80 emerald green
+pub(super) const MUTED_COLOR: Rgba = [156, 163, 175, 255]; // #9CA3AF cool gray
 
-/// Square RGBA pixel buffer.
-#[derive(Debug)]
-struct Canvas {
-    size: usize,
-    pixels: Vec<u8>,
-}
-
-impl Canvas {
-    fn new(size: usize) -> Self {
-        Self {
-            size,
-            pixels: vec![0; size * size * 4],
-        }
+/// Status color shared by the tray icon, digits, and flyout battery bar.
+pub(super) const fn level_color(device: &BatteryState) -> Rgba {
+    if device.charging {
+        return CHARGING_COLOR;
     }
-
-    /// Sets one pixel. Points outside the canvas are ignored.
-    fn put(&mut self, x: usize, y: usize, rgba: Rgba) {
-        if x < self.size && y < self.size {
-            let idx = (y * self.size + x) * 4;
-            self.pixels[idx..idx + 4].copy_from_slice(&rgba);
-        }
-    }
-
-    #[cfg(test)]
-    fn count(&self, rgba: Rgba) -> usize {
-        self.pixels
-            .as_chunks::<4>()
-            .0
-            .iter()
-            .filter(|&&px| px == rgba)
-            .count()
-    }
-
-    fn into_icon(self) -> Result<Icon> {
-        let size = u32::try_from(self.size).context("icon size does not fit u32")?;
-        Icon::from_rgba(self.pixels, size, size).context("failed building tray icon")
-    }
-}
-
-/// Color ramp shared by the battery fill and the digits.
-fn level_color(device: &BatteryState) -> Rgba {
     match device.percent.get() {
-        _ if device.charging => CHARGING_COLOR,
         p if p <= CRITICAL_PERCENT => CRITICAL_COLOR,
         p if p <= LOW_PERCENT => LOW_COLOR,
         _ => OK_COLOR,
     }
 }
 
-fn battery_canvas(device: Option<&BatteryState>) -> Canvas {
-    let mut canvas = Canvas::new(BATTERY_SIZE);
+/// Renders the tray icon for `device`, or a subtle disconnected icon when none is online.
+#[cfg(target_os = "windows")]
+pub(super) fn render(view: ViewMode, device: Option<&BatteryState>) -> Result<Icon> {
+    use super::gdiplus::{HAlign, OffscreenRgba, VAlign, argb};
+    use windows_sys::Win32::Graphics::GdiPlus::RectF;
 
-    // Body border.
-    for x in 2..14 {
-        canvas.put(x, 4, BORDER_COLOR);
-        canvas.put(x, 11, BORDER_COLOR);
-    }
-    for y in 4..12 {
-        canvas.put(2, y, BORDER_COLOR);
-        canvas.put(13, y, BORDER_COLOR);
-    }
-    // Cap.
-    for (x, y) in [(14, 7), (15, 7), (14, 8), (15, 8)] {
-        canvas.put(x, y, BORDER_COLOR);
-    }
+    const ICON_SIZE: u32 = 64;
 
-    match device {
-        Some(device) => {
-            // 10 columns inside the border; even 1% shows one column.
-            let width = (usize::from(device.percent.get()) * 10)
-                .div_ceil(100)
-                .max(1);
-            let color = level_color(device);
-            for x in 3..3 + width {
-                for y in 5..11 {
-                    canvas.put(x, y, color);
-                }
+    let offscreen = OffscreenRgba::render(ICON_SIZE, |gfx| match (view, device) {
+        (ViewMode::Text, Some(dev)) => {
+            let [r, g, b, a] = level_color(dev);
+            let pct = dev.percent.get();
+            let text = pct.to_string();
+            let font_size = if pct >= 100 { 32.0 } else { 44.0 };
+            let y_shift = if dev.charging { -3.0 } else { 0.0 };
+            let shadow = argb(0, 0, 0, 175);
+            let fg = argb(r, g, b, a);
+
+            // Soft 1.5px shadow so crisp digits stay legible on light and dark taskbars.
+            let shadow_rect = RectF {
+                X: -3.5,
+                Y: y_shift + 1.5,
+                Width: 72.0,
+                Height: 64.0,
+            };
+            let main_rect = RectF {
+                X: -5.0,
+                Y: y_shift,
+                Width: 72.0,
+                Height: 64.0,
+            };
+            gfx.draw_text(
+                &text,
+                "Segoe UI",
+                font_size,
+                true,
+                shadow_rect,
+                HAlign::Center,
+                VAlign::Center,
+                shadow,
+            );
+            gfx.draw_text(
+                &text,
+                "Segoe UI",
+                font_size,
+                true,
+                main_rect,
+                HAlign::Center,
+                VAlign::Center,
+                fg,
+            );
+
+            // Subtle charging indicator pill along the bottom edge.
+            if dev.charging {
+                gfx.fill_round_rect(18.0, 56.0, 28.0, 5.0, 2.5, argb(56, 189, 248, 255));
             }
         }
-        None => {
-            // An "x" mark: no reading.
-            for i in 0..5 {
-                canvas.put(5 + i, 6 + i, UNKNOWN_COLOR);
-                canvas.put(9 - i, 6 + i, UNKNOWN_COLOR);
+        (ViewMode::Text, None) => {
+            let [r, g, b, a] = MUTED_COLOR;
+            let rect = RectF {
+                X: -4.0,
+                Y: 0.0,
+                Width: 72.0,
+                Height: 64.0,
+            };
+            gfx.draw_text(
+                "--",
+                "Segoe UI",
+                36.0,
+                true,
+                rect,
+                HAlign::Center,
+                VAlign::Center,
+                argb(r, g, b, a),
+            );
+        }
+        (ViewMode::Icon, Some(dev)) => {
+            let [r, g, b, a] = level_color(dev);
+            let border = argb(228, 228, 231, 240);
+            let track = argb(24, 24, 28, 170);
+            let fill = argb(r, g, b, a);
+
+            // Rounded battery body + right-side terminal cap.
+            gfx.fill_round_rect(5.0, 15.0, 48.0, 34.0, 8.0, track);
+            gfx.stroke_round_rect(5.0, 15.0, 48.0, 34.0, 8.0, 4.0, border);
+            gfx.fill_round_rect(55.0, 24.0, 5.5, 16.0, 2.5, border);
+
+            // Smooth proportional fill inside the body.
+            let max_fill_w = 38.0_f32;
+            let fill_w = (f32::from(dev.percent.get()) / 100.0 * max_fill_w).max(5.0);
+            gfx.fill_round_rect(10.0, 20.0, fill_w, 24.0, 4.0, fill);
+
+            if dev.charging {
+                gfx.draw_lightning_icon(29.0, 32.0, 1.85, argb(255, 255, 255, 255));
             }
         }
-    }
-    canvas
+        (ViewMode::Icon, None) => {
+            let [r, g, b, a] = MUTED_COLOR;
+            let muted = argb(r, g, b, a);
+            gfx.stroke_round_rect(5.0, 15.0, 48.0, 34.0, 8.0, 4.0, muted);
+            gfx.fill_round_rect(55.0, 24.0, 5.5, 16.0, 2.5, muted);
+            gfx.draw_line(22.0, 25.0, 36.0, 39.0, 3.5, muted);
+            gfx.draw_line(36.0, 25.0, 22.0, 39.0, 3.5, muted);
+        }
+    })?;
+
+    let (rgba, size) = offscreen.into_parts();
+    Icon::from_rgba(rgba, size, size).context("failed building tray icon")
 }
 
-/// 3x5 pixel glyph for one digit. Bit 2 of each row is the left column.
-fn digit_glyph(digit: u8) -> [u8; 5] {
-    match digit {
-        0 => [0b111, 0b101, 0b101, 0b101, 0b111],
-        1 => [0b010, 0b110, 0b010, 0b010, 0b111],
-        2 => [0b111, 0b001, 0b111, 0b100, 0b111],
-        3 => [0b111, 0b001, 0b111, 0b001, 0b111],
-        4 => [0b101, 0b101, 0b111, 0b001, 0b001],
-        5 => [0b111, 0b100, 0b111, 0b001, 0b111],
-        6 => [0b111, 0b100, 0b111, 0b101, 0b111],
-        7 => [0b111, 0b001, 0b001, 0b001, 0b001],
-        8 => [0b111, 0b101, 0b111, 0b101, 0b111],
-        9 => [0b111, 0b101, 0b111, 0b001, 0b111],
-        _ => [0; 5],
+/// Non-Windows placeholder so unit tests and cross-compilation keep working.
+#[cfg(not(target_os = "windows"))]
+pub(super) fn render(_view: ViewMode, device: Option<&BatteryState>) -> Result<Icon> {
+    let color = device.map_or(MUTED_COLOR, level_color);
+    let mut pixels = vec![0u8; 16 * 16 * 4];
+    for px in pixels.chunks_exact_mut(4) {
+        px.copy_from_slice(&color);
     }
-}
-
-/// The percentage as digits, centered, colored by level, with a dark
-/// outline so it reads on light and dark taskbars.
-fn text_canvas(device: &BatteryState) -> Canvas {
-    let size = TEXT_SIZE;
-    let digits: Vec<u8> = device
-        .percent
-        .get()
-        .to_string()
-        .bytes()
-        .map(|b| b - b'0')
-        .collect();
-
-    // A glyph is 3 units wide with a 1 unit gap. Use the largest scale that
-    // fits with 1 px padding on each side.
-    let n = digits.len();
-    let units_w = 4 * n - 1;
-    let scale = ((size - 2) / units_w).min((size - 2) / 5);
-    let x0 = (size - units_w * scale) / 2;
-    let y0 = (size - 5 * scale) / 2;
-
-    let mut mask = vec![false; size * size];
-    for (i, &digit) in digits.iter().enumerate() {
-        let gx = x0 + i * 4 * scale;
-        for (row, bits) in digit_glyph(digit).into_iter().enumerate() {
-            for col in (0..3).filter(|col| bits & (0b100 >> col) != 0) {
-                for dy in 0..scale {
-                    for dx in 0..scale {
-                        mask[(y0 + row * scale + dy) * size + gx + col * scale + dx] = true;
-                    }
-                }
-            }
-        }
-    }
-
-    let mut canvas = Canvas::new(size);
-    let color = level_color(device);
-    for y in 0..size {
-        for x in 0..size {
-            if mask[y * size + x] {
-                canvas.put(x, y, color);
-            } else if touches_mask(&mask, size, x, y) {
-                canvas.put(x, y, OUTLINE_COLOR);
-            }
-        }
-    }
-    canvas
-}
-
-/// True when any of the 8 neighbors of (x, y) is set.
-fn touches_mask(mask: &[bool], size: usize, x: usize, y: usize) -> bool {
-    let xs = x.saturating_sub(1)..=(x + 1).min(size - 1);
-    (y.saturating_sub(1)..=(y + 1).min(size - 1))
-        .any(|ny| xs.clone().any(|nx| mask[ny * size + nx]))
+    Icon::from_rgba(pixels, 16, 16).context("failed building tray icon")
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{
-        CHARGING_COLOR, CRITICAL_COLOR, LOW_COLOR, OK_COLOR, OUTLINE_COLOR, UNKNOWN_COLOR,
-        battery_canvas, text_canvas,
-    };
-    use crate::model::{BatteryState, DeviceKey, Percent};
+    use super::{CHARGING_COLOR, CRITICAL_COLOR, LOW_COLOR, OK_COLOR, level_color};
+    use crate::model::{BatteryState, DeviceKey, DeviceKind, Percent};
 
     fn device(percent: u8, charging: bool) -> BatteryState {
         BatteryState {
             key: DeviceKey::new(1, None),
             name: "Mouse".to_owned(),
             pid: 1,
+            kind: DeviceKind::Mouse,
             percent: Percent::try_from(percent).expect("valid percent"),
             charging,
         }
     }
 
     #[test]
-    fn battery_fill_grows_with_level() {
-        let filled = |p| battery_canvas(Some(&device(p, true))).count(CHARGING_COLOR);
-        let mut previous = 0;
-        for p in 0..=100 {
-            let now = filled(p);
-            assert!(now >= previous, "fill shrank at {p}%");
-            previous = now;
-        }
-        assert!(filled(0) > 0, "an empty battery still shows one column");
-        assert!(filled(100) > filled(50));
-    }
-
-    #[test]
-    fn colors_follow_the_documented_thresholds() {
-        let fill = |p, charging| {
-            let canvas = battery_canvas(Some(&device(p, charging)));
-            [CHARGING_COLOR, CRITICAL_COLOR, LOW_COLOR, OK_COLOR]
-                .into_iter()
-                .find(|&c| canvas.count(c) > 0)
-        };
-        assert_eq!(fill(15, false), Some(CRITICAL_COLOR));
-        assert_eq!(fill(16, false), Some(LOW_COLOR));
-        assert_eq!(fill(35, false), Some(LOW_COLOR));
-        assert_eq!(fill(36, false), Some(OK_COLOR));
-        assert_eq!(fill(5, true), Some(CHARGING_COLOR));
-    }
-
-    #[test]
-    fn no_reading_shows_the_unknown_mark() {
-        assert!(battery_canvas(None).count(UNKNOWN_COLOR) > 0);
-    }
-
-    #[test]
-    fn every_percentage_renders_as_outlined_digits() {
-        for p in 0..=100 {
-            let canvas = text_canvas(&device(p, false));
-            assert!(canvas.count(OUTLINE_COLOR) > 0, "{p}% has no outline");
-        }
+    fn colors_follow_documented_thresholds() {
+        assert_eq!(level_color(&device(15, false)), CRITICAL_COLOR);
+        assert_eq!(level_color(&device(16, false)), LOW_COLOR);
+        assert_eq!(level_color(&device(35, false)), LOW_COLOR);
+        assert_eq!(level_color(&device(36, false)), OK_COLOR);
+        assert_eq!(level_color(&device(5, true)), CHARGING_COLOR);
     }
 }
