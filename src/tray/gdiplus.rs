@@ -18,7 +18,8 @@ use windows_sys::Win32::Graphics::GdiPlus::{
     GpImage, GpPath, GpPen, GpSolidFill, GpStringFormat, Ok as GdipOk, RectF,
     SmoothingModeAntiAlias, StringAlignment, StringAlignmentCenter, StringAlignmentFar,
     StringAlignmentNear, StringFormatFlagsNoWrap, StringTrimmingEllipsisCharacter,
-    TextRenderingHintAntiAliasGridFit, TextRenderingHintClearTypeGridFit, UnitPixel,
+    StringTrimmingNone, TextRenderingHintAntiAliasGridFit, TextRenderingHintClearTypeGridFit,
+    UnitPixel,
 };
 
 /// `PixelFormat32bppARGB` from Windows `gdipluspixelformats.h`.
@@ -286,7 +287,45 @@ impl Graphics {
         let Some(font) = Font::new(font_family, size_px, bold) else {
             return;
         };
-        let Some(format) = StringFormat::new(h_align, v_align) else {
+        let Some(format) = StringFormat::new(h_align, v_align, true) else {
+            return;
+        };
+        let wide: Vec<u16> = text.encode_utf16().collect();
+        let Ok(len) = i32::try_from(wide.len()) else {
+            return;
+        };
+        // SAFETY: `wide` lives through the call and has `len` UTF-16 code units;
+        // all GDI+ handles are valid.
+        unsafe {
+            GdipDrawString(
+                self.raw,
+                wide.as_ptr(),
+                len,
+                font.raw,
+                &raw const rect,
+                format.raw,
+                brush.as_brush().cast_const(),
+            );
+        }
+    }
+
+    /// Draws centered text without ellipsis trimming (for compact tray badges).
+    pub(super) fn draw_badge_text(
+        &self,
+        text: &str,
+        font_family: &str,
+        size_px: f32,
+        bold: bool,
+        rect: RectF,
+        color: u32,
+    ) {
+        let Some(brush) = SolidBrush::new(color) else {
+            return;
+        };
+        let Some(font) = Font::new(font_family, size_px, bold) else {
+            return;
+        };
+        let Some(format) = StringFormat::new(HAlign::Center, VAlign::Center, false) else {
             return;
         };
         let wide: Vec<u16> = text.encode_utf16().collect();
@@ -592,17 +631,22 @@ struct StringFormat {
 }
 
 impl StringFormat {
-    fn new(h_align: HAlign, v_align: VAlign) -> Option<Self> {
+    fn new(h_align: HAlign, v_align: VAlign, ellipsis: bool) -> Option<Self> {
         let mut raw: *mut GpStringFormat = ptr::null_mut();
         // SAFETY: `raw` is a valid out pointer.
         let status = unsafe { GdipCreateStringFormat(0, 0, &raw mut raw) };
         if status != GdipOk || raw.is_null() {
             return None;
         }
+        let trimming = if ellipsis {
+            StringTrimmingEllipsisCharacter
+        } else {
+            StringTrimmingNone
+        };
         // SAFETY: `raw` is a live `GpStringFormat`.
         unsafe {
             GdipSetStringFormatFlags(raw, StringFormatFlagsNoWrap);
-            GdipSetStringFormatTrimming(raw, StringTrimmingEllipsisCharacter);
+            GdipSetStringFormatTrimming(raw, trimming);
             GdipSetStringFormatAlign(raw, h_align.to_gdip());
             GdipSetStringFormatLineAlign(raw, v_align.to_gdip())
         };

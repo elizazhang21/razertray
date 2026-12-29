@@ -31,10 +31,9 @@ pub(super) const fn level_color(device: &BatteryState) -> Rgba {
     }
 }
 
-/// Renders the tray icon for `device`, or a subtle disconnected icon when none is online.
 #[cfg(target_os = "windows")]
-pub(super) fn render(view: ViewMode, device: Option<&BatteryState>) -> Result<Icon> {
-    use super::gdiplus::{HAlign, OffscreenRgba, VAlign, argb};
+fn render_rgba(view: ViewMode, device: Option<&BatteryState>) -> Result<(Vec<u8>, u32)> {
+    use super::gdiplus::{OffscreenRgba, argb};
     use windows_sys::Win32::Graphics::GdiPlus::RectF;
 
     const ICON_SIZE: u32 = 64;
@@ -44,44 +43,27 @@ pub(super) fn render(view: ViewMode, device: Option<&BatteryState>) -> Result<Ic
             let [r, g, b, a] = level_color(dev);
             let pct = dev.percent.get();
             let text = pct.to_string();
-            let font_size = if pct >= 100 { 35.0 } else { 46.0 };
+            let font_size = if pct >= 100 { 33.0 } else { 45.0 };
             let y_shift = if dev.charging { -3.0 } else { 0.0 };
             let shadow = argb(0, 0, 0, 175);
             let fg = argb(r, g, b, a);
 
-            // Soft 1.5px shadow so crisp digits stay legible on light and dark taskbars.
+            // Wide symmetric rect centered at x = 32 without ellipsis trimming
+            // so 3-digit "100" never truncates to "10...".
             let shadow_rect = RectF {
-                X: -3.5,
+                X: -14.5,
                 Y: y_shift + 1.5,
-                Width: 72.0,
+                Width: 96.0,
                 Height: 64.0,
             };
             let main_rect = RectF {
-                X: -5.0,
+                X: -16.0,
                 Y: y_shift,
-                Width: 72.0,
+                Width: 96.0,
                 Height: 64.0,
             };
-            gfx.draw_text(
-                &text,
-                "Segoe UI",
-                font_size,
-                true,
-                shadow_rect,
-                HAlign::Center,
-                VAlign::Center,
-                shadow,
-            );
-            gfx.draw_text(
-                &text,
-                "Segoe UI",
-                font_size,
-                true,
-                main_rect,
-                HAlign::Center,
-                VAlign::Center,
-                fg,
-            );
+            gfx.draw_badge_text(&text, "Segoe UI", font_size, true, shadow_rect, shadow);
+            gfx.draw_badge_text(&text, "Segoe UI", font_size, true, main_rect, fg);
 
             // Subtle charging indicator pill along the bottom edge.
             if dev.charging {
@@ -91,21 +73,12 @@ pub(super) fn render(view: ViewMode, device: Option<&BatteryState>) -> Result<Ic
         (ViewMode::Text, None) => {
             let [r, g, b, a] = MUTED_COLOR;
             let rect = RectF {
-                X: -4.0,
+                X: -16.0,
                 Y: 0.0,
-                Width: 72.0,
+                Width: 96.0,
                 Height: 64.0,
             };
-            gfx.draw_text(
-                "--",
-                "Segoe UI",
-                36.0,
-                true,
-                rect,
-                HAlign::Center,
-                VAlign::Center,
-                argb(r, g, b, a),
-            );
+            gfx.draw_badge_text("--", "Segoe UI", 36.0, true, rect, argb(r, g, b, a));
         }
         (ViewMode::Icon, Some(dev)) => {
             let [r, g, b, a] = level_color(dev);
@@ -137,7 +110,13 @@ pub(super) fn render(view: ViewMode, device: Option<&BatteryState>) -> Result<Ic
         }
     })?;
 
-    let (rgba, size) = offscreen.into_parts();
+    Ok(offscreen.into_parts())
+}
+
+/// Renders the tray icon for `device`, or a subtle disconnected icon when none is online.
+#[cfg(target_os = "windows")]
+pub(super) fn render(view: ViewMode, device: Option<&BatteryState>) -> Result<Icon> {
+    let (rgba, size) = render_rgba(view, device)?;
     Icon::from_rgba(rgba, size, size).context("failed building tray icon")
 }
 
@@ -175,5 +154,40 @@ mod tests {
         assert_eq!(level_color(&device(35, false)), LOW_COLOR);
         assert_eq!(level_color(&device(36, false)), OK_COLOR);
         assert_eq!(level_color(&device(5, true)), CHARGING_COLOR);
+    }
+
+    #[cfg(target_os = "windows")]
+    #[test]
+    fn hundred_percent_renders_full_third_digit_without_ellipsis() {
+        use super::render_rgba;
+        use crate::config::ViewMode;
+
+        let (rgba, size) =
+            render_rgba(ViewMode::Text, Some(&device(100, false))).expect("render 100% badge");
+        let edge = usize::try_from(size).expect("small icon");
+        let mut min_x = edge;
+        let mut max_x = 0usize;
+        let mut upper_right_pixels = 0usize;
+
+        for y in 0..edge {
+            for x in 0..edge {
+                let idx = (y * edge + x) * 4;
+                // Count foreground green pixels (high G channel, solid alpha).
+                if rgba[idx + 1] > 180 && rgba[idx + 3] > 180 {
+                    min_x = min_x.min(x);
+                    max_x = max_x.max(x);
+                    if x >= 44 && (18..34).contains(&y) {
+                        upper_right_pixels += 1;
+                    }
+                }
+            }
+        }
+
+        assert!((1..=14).contains(&min_x), "left edge unexpected: {min_x}");
+        assert!((48..=62).contains(&max_x), "right edge unexpected: {max_x}");
+        assert!(
+            upper_right_pixels > 10,
+            "third digit '0' missing in upper-right quadrant (ellipsis?): {upper_right_pixels}"
+        );
     }
 }
