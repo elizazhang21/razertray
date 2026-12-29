@@ -39,9 +39,9 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
 };
 
 const WM_MOUSELEAVE: u32 = 0x02A3;
-const LOGICAL_WIDTH: f32 = 332.0;
+const LOGICAL_WIDTH: f32 = 348.0;
 const PAD: f32 = 14.0;
-const CARD_HEIGHT: f32 = 74.0;
+const CARD_HEIGHT: f32 = 76.0;
 const CARD_GAP: f32 = 8.0;
 const TOGGLE_DEBOUNCE: Duration = Duration::from_millis(260);
 const FONT_UI: &str = "Microsoft YaHei UI";
@@ -60,9 +60,9 @@ const PILL_HOVER: u32 = argb(52, 52, 64, 255);
 const PILL_ACTIVE_BG: u32 = argb(24, 53, 36, 255);
 const PILL_ACTIVE_HOVER: u32 = argb(30, 66, 44, 255);
 const EXIT_HOVER_BG: u32 = argb(63, 31, 36, 255);
-const TEXT_PRIMARY: u32 = argb(244, 244, 246, 255);
-const TEXT_SECONDARY: u32 = argb(161, 161, 170, 255);
-const TEXT_MUTED: u32 = argb(113, 113, 122, 255);
+const TEXT_PRIMARY: u32 = argb(246, 246, 248, 255);
+const TEXT_SECONDARY: u32 = argb(196, 196, 206, 255);
+const TEXT_MUTED: u32 = argb(148, 148, 160, 255);
 const TEXT_DANGER: u32 = argb(252, 165, 165, 255);
 
 /// User interaction emitted by the flyout window.
@@ -131,10 +131,10 @@ impl Layout {
     fn compute(snapshot: &FlyoutSnapshot) -> Self {
         let mut hits = Vec::new();
         let refresh_rect = RectF {
-            X: LOGICAL_WIDTH - PAD - 52.0,
-            Y: 13.0,
-            Width: 52.0,
-            Height: 26.0,
+            X: LOGICAL_WIDTH - PAD - 58.0,
+            Y: 12.0,
+            Width: 58.0,
+            Height: 28.0,
         };
         hits.push(HitRegion {
             rect: refresh_rect,
@@ -168,16 +168,16 @@ impl Layout {
         let divider1_y = y + 12.0;
         let row1_y = divider1_y + 11.0;
         let view_mode_rect = RectF {
-            X: LOGICAL_WIDTH - PAD - 78.0,
+            X: LOGICAL_WIDTH - PAD - 84.0,
             Y: row1_y,
-            Width: 78.0,
-            Height: 26.0,
+            Width: 84.0,
+            Height: 28.0,
         };
         let auto_lowest_rect = RectF {
-            X: view_mode_rect.X - 6.0 - 78.0,
+            X: view_mode_rect.X - 6.0 - 84.0,
             Y: row1_y,
-            Width: 78.0,
-            Height: 26.0,
+            Width: 84.0,
+            Height: 28.0,
         };
         hits.push(HitRegion {
             rect: auto_lowest_rect,
@@ -188,24 +188,24 @@ impl Layout {
             action: FlyoutAction::ToggleViewMode,
         });
 
-        let row2_y = row1_y + 34.0;
+        let row2_y = row1_y + 36.0;
         let thresh_up_rect = RectF {
-            X: LOGICAL_WIDTH - PAD - 28.0,
+            X: LOGICAL_WIDTH - PAD - 30.0,
             Y: row2_y,
-            Width: 28.0,
-            Height: 26.0,
+            Width: 30.0,
+            Height: 28.0,
         };
         let thresh_value_rect = RectF {
-            X: thresh_up_rect.X - 66.0,
+            X: thresh_up_rect.X - 68.0,
             Y: row2_y,
-            Width: 66.0,
-            Height: 26.0,
+            Width: 68.0,
+            Height: 28.0,
         };
         let thresh_down_rect = RectF {
-            X: thresh_value_rect.X - 28.0,
+            X: thresh_value_rect.X - 30.0,
             Y: row2_y,
-            Width: 28.0,
-            Height: 26.0,
+            Width: 30.0,
+            Height: 28.0,
         };
         hits.push(HitRegion {
             rect: thresh_down_rect,
@@ -216,19 +216,19 @@ impl Layout {
             action: FlyoutAction::StepThreshold(5),
         });
 
-        let divider2_y = row2_y + 36.0;
+        let divider2_y = row2_y + 38.0;
         let footer_y = divider2_y + 10.0;
         let autostart_rect = RectF {
             X: PAD,
             Y: footer_y,
-            Width: 96.0,
-            Height: 28.0,
+            Width: 108.0,
+            Height: 30.0,
         };
         let exit_rect = RectF {
-            X: LOGICAL_WIDTH - PAD - 56.0,
+            X: LOGICAL_WIDTH - PAD - 62.0,
             Y: footer_y,
-            Width: 56.0,
-            Height: 28.0,
+            Width: 62.0,
+            Height: 30.0,
         };
         hits.push(HitRegion {
             rect: autostart_rect,
@@ -240,7 +240,7 @@ impl Layout {
         });
 
         Self {
-            height: footer_y + 28.0 + 12.0,
+            height: footer_y + 30.0 + 12.0,
             refresh_rect,
             device_rects,
             divider1_y,
@@ -734,14 +734,14 @@ fn draw_header(
     gfx.draw_text(
         "Razer 外设电量",
         FONT_UI,
-        13.5 * scale,
+        15.0 * scale,
         true,
         scale_rect(
             RectF {
                 X: 30.0,
-                Y: 13.0,
-                Width: 180.0,
-                Height: 26.0,
+                Y: 12.0,
+                Width: 190.0,
+                Height: 28.0,
             },
             scale,
         ),
@@ -763,8 +763,8 @@ fn draw_header(
         } else {
             TEXT_SECONDARY
         },
-        11.5,
-        false,
+        12.5,
+        true,
     );
 }
 
@@ -793,8 +793,8 @@ fn draw_devices_section(
         gfx.draw_text(
             "未检测到在线的雷蛇无线设备",
             FONT_UI,
-            12.5 * s,
-            false,
+            13.5 * s,
+            true,
             scale_rect(empty, s),
             HAlign::Center,
             VAlign::Center,
@@ -832,14 +832,14 @@ fn draw_controls_section(
     gfx.draw_text(
         "托盘显示",
         FONT_UI,
-        12.0 * s,
-        false,
+        13.0 * s,
+        true,
         scale_rect(
             RectF {
                 X: PAD,
                 Y: layout.row1_y,
                 Width: 110.0,
-                Height: 26.0,
+                Height: 28.0,
             },
             s,
         ),
@@ -868,8 +868,8 @@ fn draw_controls_section(
         } else {
             TEXT_SECONDARY
         },
-        11.5,
-        snapshot.track_lowest,
+        12.5,
+        true,
     );
 
     let mode_hovered = hovered_action == Some(&FlyoutAction::ToggleViewMode);
@@ -885,21 +885,21 @@ fn draw_controls_section(
         if mode_hovered { PILL_HOVER } else { PILL_BG },
         None,
         TEXT_PRIMARY,
-        11.5,
-        false,
+        12.5,
+        true,
     );
 
     gfx.draw_text(
         "低电量提醒",
         FONT_UI,
-        12.0 * s,
-        false,
+        13.0 * s,
+        true,
         scale_rect(
             RectF {
                 X: PAD,
                 Y: layout.row2_y,
                 Width: 110.0,
-                Height: 26.0,
+                Height: 28.0,
             },
             s,
         ),
@@ -918,14 +918,14 @@ fn draw_controls_section(
         if down_hovered { PILL_HOVER } else { PILL_BG },
         None,
         TEXT_PRIMARY,
-        14.0,
+        15.0,
         true,
     );
     let threshold_label = format_threshold(snapshot.low_battery_threshold);
     gfx.draw_text(
         &threshold_label,
         FONT_NUM,
-        12.5 * s,
+        13.5 * s,
         true,
         scale_rect(layout.thresh_value_rect, s),
         HAlign::Center,
@@ -944,7 +944,7 @@ fn draw_controls_section(
         if up_hovered { PILL_HOVER } else { PILL_BG },
         None,
         TEXT_PRIMARY,
-        14.0,
+        15.0,
         true,
     );
 }
@@ -973,22 +973,22 @@ fn draw_footer(
         TEXT_MUTED
     };
     gfx.fill_ellipse(
-        (r.X + 11.0) * s,
-        (r.Y + 10.5) * s,
-        7.0 * s,
-        7.0 * s,
+        (r.X + 12.0) * s,
+        (r.Y + 11.0) * s,
+        8.0 * s,
+        8.0 * s,
         start_dot,
     );
     gfx.draw_text(
         "开机自启",
         FONT_UI,
-        11.5 * s,
-        false,
+        12.5 * s,
+        true,
         scale_rect(
             RectF {
-                X: r.X + 23.0,
+                X: r.X + 25.0,
                 Y: r.Y,
-                Width: r.Width - 26.0,
+                Width: r.Width - 28.0,
                 Height: r.Height,
             },
             s,
@@ -1015,8 +1015,8 @@ fn draw_footer(
         } else {
             TEXT_SECONDARY
         },
-        11.5,
-        false,
+        12.5,
+        true,
     );
 }
 
@@ -1089,14 +1089,14 @@ fn draw_device_card(
     gfx.draw_text(
         &name,
         FONT_NUM,
-        13.0 * s,
+        14.0 * s,
         true,
         scale_rect(
             RectF {
                 X: rect.X + 60.0,
                 Y: rect.Y + 10.0,
-                Width: 164.0,
-                Height: 20.0,
+                Width: 174.0,
+                Height: 21.0,
             },
             s,
         ),
@@ -1121,14 +1121,14 @@ fn draw_device_card(
     gfx.draw_text(
         subtitle,
         FONT_UI,
-        11.0 * s,
+        12.0 * s,
         false,
         scale_rect(
             RectF {
                 X: rect.X + 60.0,
-                Y: rect.Y + 30.0,
-                Width: 164.0,
-                Height: 16.0,
+                Y: rect.Y + 31.0,
+                Width: 174.0,
+                Height: 18.0,
             },
             s,
         ),
@@ -1142,14 +1142,14 @@ fn draw_device_card(
     gfx.draw_text(
         &pct_text,
         FONT_NUM,
-        20.0 * s,
+        22.0 * s,
         true,
         scale_rect(
             RectF {
-                X: rect.X + rect.Width - 82.0,
+                X: rect.X + rect.Width - 86.0,
                 Y: rect.Y + 11.0,
-                Width: 70.0,
-                Height: 32.0,
+                Width: 74.0,
+                Height: 34.0,
             },
             s,
         ),
@@ -1160,7 +1160,7 @@ fn draw_device_card(
 
     // Sleek full-width battery progress bar.
     let bar_x = rect.X + 12.0;
-    let bar_y = rect.Y + 56.0;
+    let bar_y = rect.Y + 58.0;
     let bar_w = rect.Width - 24.0;
     let bar_h = 6.0;
     gfx.fill_round_rect(

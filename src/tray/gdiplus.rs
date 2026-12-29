@@ -18,7 +18,7 @@ use windows_sys::Win32::Graphics::GdiPlus::{
     GpImage, GpPath, GpPen, GpSolidFill, GpStringFormat, Ok as GdipOk, RectF,
     SmoothingModeAntiAlias, StringAlignment, StringAlignmentCenter, StringAlignmentFar,
     StringAlignmentNear, StringFormatFlagsNoWrap, StringTrimmingEllipsisCharacter,
-    TextRenderingHintAntiAliasGridFit, UnitPixel,
+    TextRenderingHintAntiAliasGridFit, TextRenderingHintClearTypeGridFit, UnitPixel,
 };
 
 /// `PixelFormat32bppARGB` from Windows `gdipluspixelformats.h`.
@@ -93,7 +93,8 @@ pub(super) struct Graphics {
 }
 
 impl Graphics {
-    /// Creates an anti-aliased GDI+ graphics context targeting `hdc`.
+    /// Creates an anti-aliased GDI+ graphics context targeting an opaque `hdc`
+    /// with `ClearType` text rendering for sharp, weighty CJK and Latin glyphs.
     pub(super) fn from_hdc(hdc: HDC) -> Result<Self> {
         ensure_init()?;
         let mut raw: *mut GpGraphics = ptr::null_mut();
@@ -103,7 +104,7 @@ impl Graphics {
             bail!("GdipCreateFromHDC failed with status {status}");
         }
         let gfx = Self { raw };
-        gfx.enable_antialias();
+        gfx.enable_antialias(true);
         Ok(gfx)
     }
 
@@ -115,15 +116,20 @@ impl Graphics {
             bail!("GdipGetImageGraphicsContext failed with status {status}");
         }
         let gfx = Self { raw };
-        gfx.enable_antialias();
+        gfx.enable_antialias(false);
         Ok(gfx)
     }
 
-    fn enable_antialias(&self) {
+    fn enable_antialias(&self, cleartype: bool) {
+        let hint = if cleartype {
+            TextRenderingHintClearTypeGridFit
+        } else {
+            TextRenderingHintAntiAliasGridFit
+        };
         // SAFETY: `self.raw` is a live `GpGraphics` handle.
         unsafe {
             GdipSetSmoothingMode(self.raw, SmoothingModeAntiAlias);
-            GdipSetTextRenderingHint(self.raw, TextRenderingHintAntiAliasGridFit);
+            GdipSetTextRenderingHint(self.raw, hint);
         }
     }
 

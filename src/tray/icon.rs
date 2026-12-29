@@ -44,7 +44,7 @@ pub(super) fn render(view: ViewMode, device: Option<&BatteryState>) -> Result<Ic
             let [r, g, b, a] = level_color(dev);
             let pct = dev.percent.get();
             let text = pct.to_string();
-            let font_size = if pct >= 100 { 32.0 } else { 44.0 };
+            let font_size = if pct >= 100 { 35.0 } else { 46.0 };
             let y_shift = if dev.charging { -3.0 } else { 0.0 };
             let shadow = argb(0, 0, 0, 175);
             let fg = argb(r, g, b, a);
